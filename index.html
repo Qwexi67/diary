@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Дневник студента</title>
+<link href="https://fonts.googleapis.com/css2?family=PT+Sans:wght@400;700&family=PT+Serif:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#000;--page:#111;--ink:#fff;--muted:#b5b5b5;--line:#3a3a3a;--blue:#91a9ff;--on:#000;--ok:#6fd0a1;--bad:#ff929a}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.days button{background:var(--page);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:4px 0;font:inherit;font-size:14px}
+.days button[aria-pressed=true]{background:var(--blue);color:var(--on)}
+.cat{font-size:34px}
+.done strong{text-decoration:line-through;color:var(--muted)}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "PT Sans",sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1,h2,.num{font-family:"PT Serif",serif}
+h1{font-size:28px;margin:8px 0 16px;overflow-wrap:anywhere}
+h2{font-size:19px;margin:24px 0 8px}
+.card{display:block;width:100%;background:var(--page);border:1px solid var(--line);border-radius:6px;padding:14px;margin:0 0 10px;text-align:left;color:inherit;font:inherit}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.row>*{min-width:0;overflow-wrap:anywhere}
+.num{font-size:26px;color:var(--blue);white-space:nowrap}
+.muted{color:var(--muted);font-size:14px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.scale{position:relative;height:10px;background:var(--line);margin:10px 0 24px;border-radius:2px}
+.scale i{position:absolute;inset:0 auto 0 0;background:var(--blue)}
+.scale b{position:absolute;top:-3px;height:16px;width:2px;background:var(--ink)}
+.scale b span{position:absolute;top:17px;left:-4px;font-size:12px}
+label{display:block;font-size:14px;color:var(--muted);margin-bottom:10px}
+input,select{display:block;width:100%;min-width:0;margin-top:3px;padding:10px;font:16px "PT Sans",sans-serif;color:var(--ink);background:var(--page);border:1px solid var(--line);border-radius:4px}
+.cols{display:flex;gap:8px}.cols>*{flex:1;min-width:0}
+button{cursor:pointer;min-height:44px}
+.btn{width:100%;border:0;border-radius:4px;background:var(--blue);color:var(--on);font:700 16px "PT Sans",sans-serif}
+.link{background:none;border:0;color:var(--blue);font:inherit;padding:0 4px}
+.link.bad{color:var(--bad)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+summary{cursor:pointer;padding:10px 0;color:var(--blue)}
+#err{color:var(--bad)}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Дневник">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+</head>
+<body>
+<main><p id="err" role="alert"></p><div id="app"></div></main>
+<script>
+const KEY='student-diary-v1', TYPES=['Лабораторная','Практика','Домашняя работа','Контрольная','Тест','Реферат / проект','Посещаемость','Зачёт / экзамен','Другое'];
+let data={subjects:[]}, current=null, editing=null, armed=null, week=0, day=(new Date().getDay()+6)%7;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.subjects))data=s}catch(e){}
+data.lessons=data.lessons||[];data.tasks=data.tasks||[];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=n=>(Math.round(n*100)/100).toLocaleString('ru-RU');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const total=s=>Math.round(s.marks.reduce((a,m)=>a+m.score,0)*100)/100;
+const isG=s=>s.mode==='grades';
+const val=s=>isG(s)?(s.marks.length?total(s)/s.marks.length:0):total(s);
+const grade=s=>{if(isG(s)&&!s.marks.length)return 'нет оценок';const t=val(s);return t>=s.th[5]?5:t>=s.th[4]?4:t>=s.th[3]?3:2};
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));$('#err').textContent=''}catch(e){$('#err').textContent='Не удалось сохранить: браузер запретил хранение. Данные пропадут после закрытия страницы.'}}
+function status(s){if(isG(s)){const t=s.th[s.target],c=s.marks.length;
+  if(!c)return '<span>Оценок пока нет</span>';
+  if(val(s)>=t)return `<span class="ok">Цель достигнута: оценка ${s.target}</span>`;
+  return t<5?`<span>До оценки ${s.target} нужно ещё пятёрок: ${Math.ceil((t*c-total(s))/(5-t)-1e-9)}</span>`:'<span>Средний балл 5 уже не набрать. Понизьте порог или цель.</span>'}
+  const left=Math.round((s.th[s.target]-total(s))*100)/100;
+  return left>0?`<span>До оценки ${s.target} не хватает ${fmt(left)} б.</span>`:`<span class="ok">Цель достигнута: оценка ${s.target}</span>`}
+function scale(s){const max=isG(s)?5:Math.max(100,s.th[5],total(s));
+  return `<div class="scale"><i style="width:${val(s)/max*100}%"></i>${[3,4,5].map(g=>`<b style="left:${s.th[g]/max*100}%"><span>${g}</span></b>`).join('')}</div>`}
+const del=(id,text)=>`<button type="button" class="link bad" data-del="${id}">${armed===id?'Точно удалить?':text}</button>`;
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const ru=x=>x.split('-').reverse().join('.');
+const dateOf=i=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7+i+week*7);return iso(d)};
+function cat(s){if(!s.marks.length)return ['🐱','Котик ждёт первую запись'];const t=+s.target;
+  if(val(s)>=s.th[t])return [t===5?'😻':'😸','Котик рад: цель достигнута'];
+  return grade(s)>=t-1?['😿','Котик грустит: до цели чуть-чуть']:['🙀','Котик в шоке: до цели далеко']}
+const face=s=>`<span class="cat" role="img" aria-label="${cat(s)[1]}">${cat(s)[0]}</span>`;
+const task=x=>`<div class="card${x.done?' done':''}"><strong>${esc(x.text)}</strong><div class="muted">${x.subject?esc(x.subject)+', ':''}к ${ru(x.date)}${!x.done&&x.date<today()?' <span class="bad">просрочено</span>':''}</div><button class="link" data-done="${x.id}">${x.done?'Вернуть':'Сделано'}</button> ${del(x.id,'Удалить')}</div>`;
+function planner(){const date=dateOf(day),names=`<input name="subject" list="subs" maxlength="80">`;
+  const lessons=data.lessons.filter(x=>x.day===day).sort((a,b)=>a.time.localeCompare(b.time));
+  const due=data.tasks.filter(x=>x.date===date),other=data.tasks.filter(x=>!x.done&&x.date!==date).sort((a,b)=>a.date.localeCompare(b.date));
+  return `<datalist id="subs">${data.subjects.map(s=>`<option value="${esc(s.name)}">`).join('')}</datalist>
+<div class="row"><button class="link" data-week="-1">‹ Раньше</button><span class="muted">${ru(dateOf(0))} – ${ru(dateOf(6))}</span><button class="link" data-week="1">Дальше ›</button></div>
+<div class="days">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((n,i)=>`<button data-day="${i}" aria-pressed="${i===day}">${n}<br>${+dateOf(i).slice(8)}</button>`).join('')}</div>
+<h2>Пары</h2>${lessons.map(x=>`<div class="card"><div class="row"><strong>${esc(x.subject)}</strong><span>${x.time}</span></div><span class="muted">${esc(x.room)}</span> ${del(x.id,'Удалить')}</div>`).join('')||'<p class="muted">Пар в этот день не записано.</p>'}
+<details><summary>Добавить пару</summary><form id="lesson"><label>Предмет${names.replace('<input','<input required')}</label><div class="cols"><label>Начало<input name="time" type="time" required></label><label>Аудитория<input name="room" maxlength="40"></label></div><button class="btn">Добавить пару</button></form></details>
+<h2>Задания на ${ru(date)}</h2>${due.map(task).join('')||'<p class="muted">На этот день заданий нет.</p>'}
+<details><summary>Добавить задание</summary><form id="task"><label>Что задали<input name="text" required maxlength="300"></label><label>Предмет${names}</label><label>На какое число<input name="date" type="date" required value="${date}"></label><button class="btn">Добавить задание</button></form></details>
+${other.length?`<details><summary>Другие невыполненные (${other.length})</summary>${other.map(task).join('')}</details>`:''}`}
+function home(){return `<h1>Дневник студента</h1>${planner()}<h2>Предметы</h2>${data.subjects.map(s=>`<button class="card" data-open="${s.id}"><span class="row"><strong>${esc(s.name)}</strong><span class="num">${isG(s)?(s.marks.length?fmt(val(s)):'—'):fmt(total(s))+' б.'}</span></span>${face(s)}${scale(s)}<span class="muted">${status(s)}</span></button>`).join('')||'<p>Предметов пока нет. Добавьте первый, чтобы записывать баллы.</p>'}
+<h2>Новый предмет</h2><form id="newSubject"><label>Название<input name="name" required maxlength="80" placeholder="Например, математический анализ"></label><label>Как считать<select name="mode"><option value="grades">По оценкам (средний балл)</option><option value="points">По баллам (сумма)</option></select></label><button class="btn">Добавить предмет</button></form>
+<p class="muted">Данные хранятся только в этом браузере на этом устройстве.</p>`}
+function subject(s){
+  const m=s.marks.find(x=>x.id===editing)||{type:TYPES[0],date:today(),score:isG(s)?5:'',max:''};
+  const rated=s.marks.filter(x=>x.max), pct=rated.length?Math.round(rated.reduce((a,x)=>a+x.score,0)/rated.reduce((a,x)=>a+x.max,0)*100)+'%':'нет данных';
+  const by={};s.marks.forEach(x=>{const b=by[x.type]||(by[x.type]={n:0,sum:0});b.n++;b.sum+=x.score});
+  const stat=(a,b)=>`<div class="row"><span>${a}</span><strong>${b}</strong></div>`;
+  return `<button class="link" data-back>‹ Все предметы</button><h1>${esc(s.name)}</h1>
+<div class="card"><div class="row"><span class="num">${isG(s)?(s.marks.length?'Средний '+fmt(val(s)):'—'):fmt(total(s))+' б.'}</span><span>Сейчас: ${grade(s)}</span></div>${face(s)} <span class="muted">${cat(s)[1]}</span>${scale(s)}${status(s)}</div>
+<h2>${editing?'Изменить запись':isG(s)?'Добавить оценку':'Добавить баллы'}</h2><form id="mark">
+<label>Тип работы<select name="type">${TYPES.map(t=>`<option${t===m.type?' selected':''}>${t}</option>`).join('')}</select></label>
+${isG(s)?`<label>Оценка<select name="score">${[5,4,3,2].map(g=>`<option${g===m.score?' selected':''}>${g}</option>`).join('')}</select></label>`:`<div class="cols"><label>Баллы<input name="score" type="number" step="any" min="0" required inputmode="decimal" value="${m.score}"></label><label>Максимум<input name="max" type="number" step="any" min="0.01" inputmode="decimal" placeholder="если есть" value="${m.max||''}"></label></div>`}
+<label>Дата<input name="date" type="date" required value="${m.date}"></label>
+<button class="btn">${editing?'Сохранить изменения':isG(s)?'Добавить оценку':'Добавить баллы'}</button>${editing?'<button type="button" class="link" data-cancel>Отменить</button>':''}</form>
+<h2>Статистика</h2><div class="card">${stat('Работ',s.marks.length)}${stat('Средний балл за работу',s.marks.length?fmt(total(s)/s.marks.length):'нет данных')}${isG(s)?[5,4,3,2].map(g=>stat('Оценок «'+g+'»',s.marks.filter(x=>x.score===g).length)).join(''):stat('Выполнение от максимума',pct)}
+${Object.entries(by).map(([t,b])=>stat(`${t} (${b.n})`,isG(s)?'средний '+fmt(b.sum/b.n):fmt(b.sum)+' б.')).join('')}</div>
+<h2>История</h2>${[...s.marks].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="card"><div class="row"><span><strong>${x.type}</strong><br><span class="muted">${x.date.split('-').reverse().join('.')}</span></span><span class="num">${fmt(x.score)}${x.max?' / '+fmt(x.max):''}</span></div><button class="link" data-edit="${x.id}">Изменить</button> ${del(x.id,'Удалить')}</div>`).join('')||'<p class="muted">Записей пока нет. Добавьте первую выше.</p>'}
+<details><summary>Цель, пороги и название</summary><form id="settings">
+<label>Название<input name="name" required maxlength="80" value="${esc(s.name)}"></label>
+<label>Целевая оценка<select name="target">${[3,4,5].map(g=>`<option${g===s.target?' selected':''}>${g}</option>`).join('')}</select></label>
+<div class="cols">${[3,4,5].map(g=>`<label>Порог на ${g}<input name="t${g}" type="number" step="any" min="0" required value="${s.th[g]}"></label>`).join('')}</div>
+<p class="bad" id="thErr" role="alert"></p><button class="btn">Сохранить настройки</button></form>${del(s.id,'Удалить предмет')}</details>`}
+function render(){const s=data.subjects.find(x=>x.id===current);$('#app').innerHTML=s?subject(s):home()}
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f)),s=data.subjects.find(x=>x.id===current);
+  if(f.id==='newSubject'){if(!v.name.trim())return;data.subjects.push({id:uid(),name:v.name.trim(),mode:v.mode,target:5,th:v.mode==='grades'?{3:2.5,4:3.5,5:4.5}:{3:60,4:74,5:87},marks:[]})}
+  if(f.id==='lesson'){if(!v.subject.trim())return;data.lessons.push({id:uid(),day,subject:v.subject.trim(),time:v.time,room:v.room.trim()})}
+  if(f.id==='task'){if(!v.text.trim())return;data.tasks.push({id:uid(),text:v.text.trim(),subject:v.subject.trim(),date:v.date,done:false})}
+  if(f.id==='mark'){const m={id:editing||uid(),type:v.type,date:v.date,score:+v.score,max:v.max?+v.max:null};
+    const input=f.elements.score;
+    if(m.max&&m.score>m.max){input.setCustomValidity('Баллы больше максимума');input.reportValidity();input.oninput=f.elements.max.oninput=()=>input.setCustomValidity('');return}
+    const i=s.marks.findIndex(x=>x.id===m.id);i<0?s.marks.push(m):s.marks[i]=m;editing=null}
+  if(f.id==='settings'){const th={3:+v.t3,4:+v.t4,5:+v.t5};
+    if(!(th[3]<th[4]&&th[4]<th[5])){$('#thErr').textContent='Пороги должны расти: 3 меньше 4, а 4 меньше 5.';return}
+    if(isG(s)&&(th[3]<2||th[5]>5)){$('#thErr').textContent='Для оценок пороги должны быть от 2 до 5.';return}
+    Object.assign(s,{name:v.name.trim()||s.name,target:+v.target,th})}
+  armed=null;save();render()});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,s=data.subjects.find(x=>x.id===current);
+  if(d.day){day=+d.day;armed=null;render()}
+  else if(d.week){week+=+d.week;armed=null;render()}
+  else if(d.done){const t=data.tasks.find(x=>x.id===d.done);t.done=!t.done;save();render()}
+  else if(d.open){current=d.open;editing=armed=null;render();scrollTo(0,0)}
+  else if('back'in d){current=editing=armed=null;render();scrollTo(0,0)}
+  else if(d.edit){editing=d.edit;render();$('#mark').scrollIntoView()}
+  else if('cancel'in d){editing=null;render()}
+  else if(d.del){if(armed!==d.del){armed=d.del;b.textContent='Точно удалить?';return}
+    if(d.del===current){data.subjects=data.subjects.filter(x=>x.id!==current);current=null}else if(s)s.marks=s.marks.filter(x=>x.id!==d.del);else{data.lessons=data.lessons.filter(x=>x.id!==d.del);data.tasks=data.tasks.filter(x=>x.id!==d.del)}
+    editing=armed=null;save();render()}});
+render();
+</script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>
